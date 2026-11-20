@@ -225,14 +225,18 @@ def exercise_manual_backward(c):
     # print(f'hprebn:{c["hprebn"].shape},b1:{c["b1"].shape}')
     db1 = dhprebn.sum(0, keepdim=False)
     # embcat = emb.view(emb.shape[0], -1)
-    print(f'emb:{c["emb"].shape}')
+    print(f'emb:{c["emb"].shape},C:{c["C"].shape}')
     demb = dembcat.view(c["emb"].shape[0], c["emb"].shape[1], -1)
 
     # emb = C[Xb]
     dC = torch.zeros_like(c["C"])
-    # TODO：embedding 是查表操作；把重复字符位置的梯度累加回 C。
+    # embedding 是查表操作；把重复字符位置的梯度累加回 C。
     # 提示：遍历 Xb 的 batch 维和 block_size 维，累加 demb[k, j]。
-    ...
+    batch = c["Xb"].shape[0]
+    block_size = c["Xb"].shape[1]
+    for i in range(batch):
+        for j in range(block_size):
+            dC[c["Xb"][i, j]] += demb[i, j]
 
     manual = {
         "logprobs": dlogprobs, "probs": dprobs,
