@@ -225,7 +225,7 @@ def exercise_manual_backward(c):
     # print(f'hprebn:{c["hprebn"].shape},b1:{c["b1"].shape}')
     db1 = dhprebn.sum(0, keepdim=False)
     # embcat = emb.view(emb.shape[0], -1)
-    print(f'emb:{c["emb"].shape},C:{c["C"].shape}')
+    # print(f'emb:{c["emb"].shape},C:{c["C"].shape}')
     demb = dembcat.view(c["emb"].shape[0], c["emb"].shape[1], -1)
 
     # emb = C[Xb]
@@ -270,10 +270,13 @@ def exercise_manual_backward(c):
 
 def exercise_cross_entropy_backward(logits, targets):
     """Exercise 2：返回 mean cross entropy 对 logits 的梯度，shape 与 logits 相同。"""
+    # 这个推导很难
+    # print(f'targets.shape:{targets.shape}')
     n = targets.shape[0]
     dlogits = F.softmax(logits, dim=1)
-    # TODO：对每行正确类别减去 1，再除以 batch 大小。
-    ...
+    # 对每行正确类别减去 1，再除以 batch 大小。
+    dlogits[range(n), targets] -= 1
+    dlogits *= 1.0 / n
     return dlogits
 
 
