@@ -291,9 +291,11 @@ def exercise_batchnorm_backward(dout, x, gamma, eps=BN_EPS):
     var = x.var(0, keepdim=True, unbiased=True)
     var_inv = (var + eps) ** -0.5
     xhat = (x - mean) * var_inv
-    # TODO：将逐步求导结果化简成对输入的一条表达式。
+    # 将逐步求导结果化简成对输入的一条表达式。
+    # TODO: 这个公式太难理解了
     # 课程推导对应：gamma * var_inv / n * (...)
-    dx = ...
+    dx = gamma * var_inv / n * (
+                n * dout- dout.sum(0) - n / (n - 1) * xhat * (dout * xhat).sum(0))
     return dx
 
 
@@ -355,14 +357,17 @@ def train_manual(Xtr, Ytr, params, steps=MAX_STEPS, batch_size=32, seed=SEED, ve
             db1 = dhprebn.sum(0)
             demb = dembcat.view(emb.shape)
             dC = torch.zeros_like(C)
-            # TODO：将 embedding 梯度累加回 C（重复索引必须累加）。
-            ...
+            # 将 embedding 梯度累加回 C（重复索引必须累加）。
+            block_size = Xb.shape[1]
+            for i in range(n):
+                for j in range(block_size):
+                    dC[Xb[i, j]] += demb[i, j]
 
             grads = [dC, dW1, db1, dW2, db2, dbngain, dbnbias]
             lr = 0.1 if i < steps // 2 else 0.01
-            # TODO：按梯度下降更新每个参数，注意当前处于 no_grad 环境。
-            ...
-
+            # 按梯度下降更新每个参数，注意当前处于 no_grad 环境。
+            for param, grad in zip(params, grads):
+                param -= lr * grad
             if verbose and i % 10000 == 0:
                 print(f"{i:7d}/{steps:7d}: {loss.item():.4f}")
             lossi.append(loss.log10().item())
