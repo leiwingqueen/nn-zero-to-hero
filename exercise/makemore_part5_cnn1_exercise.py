@@ -35,9 +35,10 @@ class FlattenConsecutive(nn.Module):
     def forward(self, x):
         B, T, C = x.shape
         assert T % self.n == 0, "每组必须有完整的 n 个位置"
-        # TODO 1：保持字符顺序，输出 (B, T//n, C*n)。
+        # 保持字符顺序，输出 (B, T//n, C*n)。
         # 只剩一个时间位置时返回二维张量。注意 B=1 时也要保留 batch 轴。
-        raise NotImplementedError("TODO 1：拼接相邻位置")
+        self.out = x.view(B, T // self.n, C * self.n)
+        return self.out
 
 
 # 2. BatchNorm：同一通道在不同时间位置共享统计量
@@ -51,9 +52,15 @@ class BatchNorm1d(nn.Module):
 
     def forward(self, x):
         if self.training:
-            # TODO 2：对 (B,C) 和 (B,T,C) 分别选哪些轴？求出形状为 (C,) 的
+            # 2：对 (B,C) 和 (B,T,C) 分别选哪些轴？求出形状为 (C,) 的
             # mean、var。与 notebook 一致，使用 torch.var 默认的样本方差。
-            raise NotImplementedError("TODO 2：按通道计算均值和方差")
+            if x.ndim == 2:
+                dim = 0
+            elif x.ndim == 3:
+                dim = (0, 1)
+            mean = x.mean(dim, keepdim=True)
+            var = x.var(dim, keepdim=True)
+            # raise NotImplementedError("2：按通道计算均值和方差")
             with torch.no_grad():
                 self.running_mean.lerp_(mean, 0.1)
                 self.running_var.lerp_(var, 0.1)
