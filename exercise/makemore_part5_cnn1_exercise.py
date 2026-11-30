@@ -72,10 +72,14 @@ class BatchNorm1d(nn.Module):
 # 3. 搭建分层网络
 def build_model(vocab_size):
     layers = [nn.Embedding(vocab_size, N_EMBD)]
-    # TODO 3：添加三组 FlattenConsecutive → Linear → BatchNorm1d → Tanh。
+    # 3：添加三组 FlattenConsecutive → Linear → BatchNorm1d → Tanh。
+    # 这里bias是false是以为我们有batchNorm帮我们做平移的操作，
+    for i in range(3):
+        layers.append(
+            [FlattenConsecutive(2), nn.Linear(N_EMBD * 2, N_HIDDEN, bias=False), BatchNorm1d(N_HIDDEN), nn.Tanh()])
+
     # 时间位置数依次为 8 → 4 → 2 → 1，每组输出 N_HIDDEN 个通道。
     # 计算各 Linear 的输入宽度，并关闭 bias（BN 已有 beta）。
-    raise NotImplementedError("TODO 3：搭建三层分组网络")
     layers.append(nn.Linear(N_HIDDEN, vocab_size))
     model = nn.Sequential(*layers)
     with torch.no_grad():
