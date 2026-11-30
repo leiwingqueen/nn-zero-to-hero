@@ -38,6 +38,8 @@ class FlattenConsecutive(nn.Module):
         # 保持字符顺序，输出 (B, T//n, C*n)。
         # 只剩一个时间位置时返回二维张量。注意 B=1 时也要保留 batch 轴。
         self.out = x.view(B, T // self.n, C * self.n)
+        if self.out.shape[1] == 1:
+            self.out = self.out.squeeze(1)
         return self.out
 
 
