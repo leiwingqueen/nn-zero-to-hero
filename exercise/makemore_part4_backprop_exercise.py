@@ -159,44 +159,84 @@ def make_gradient_demo(Xtr, Ytr, vocab_size=VOCAB_SIZE, seed=SEED):
 def exercise_manual_backward(c):
     """Exercise 1：逐个中间节点反向传播，完成 TODO 后对照 autograd。"""
     # 交叉熵索引与均值
+    # print(f'logprobs.shape:{c["logprobs"].shape}')
+    # 这里可以简单理解，L=(a+b+c)/n 的公式下，可以替换为 L=a/n+b/n+c/n，这里对a,b,c求导都是1/n
+    # 然后因为dlogprobs里面只有命中Yb的下标的中间变量才会影响L的结果，所以要去 dlogprobs[range(c["n"]), c["Yb"]]
     dlogprobs = torch.zeros_like(c["logprobs"])
     dlogprobs[range(c["n"]), c["Yb"]] = -1.0 / c["n"]
 
-    # TODO：按计算图反向经过 log、乘法、sum、exp、减最大值等操作。
-    dprobs = ...
-    dcounts_sum_inv = ...
-    dcounts = ...
-    dcounts_sum = ...
-    dcounts = ...
-    dnorm_logits = ...
-    dlogits = ...
-    dlogit_maxes = ...
-    dlogits = ...
+    # 按计算图反向经过 log、乘法、sum、exp、减最大值等操作。
+    dprobs = dlogprobs / c["probs"]
+    # print(
+    #    f'probs.shape:f{c["probs"].shape},counts.shape:{c["counts"].shape},counts_sum_inv.shape:{c["counts_sum_inv"].shape}')
+    # 这里可以理解 counts_sum_inv 其实是做了扩展的，size[32,1]直接扩展成[32,27]
+    dcounts_sum_inv = (dprobs * c["counts"]).sum(1, keepdim=True)
+    # dcounts=dprobs * torch.ones_like(c["counts"]) * c["counts_sum_inv"]
+    # 因为dprobs和c["counts"]的shape是相同的，因此 torch.ones_like(c["counts"])这个可以省略掉
+    dcounts = dprobs * c["counts_sum_inv"]
+    # counts_sum_inv = counts_sum ** -1
+    dcounts_sum = dcounts_sum_inv * (-c["counts_sum"] ** -2)
+    # counts_sum = counts.sum(1, keepdim=True)
+    # counts_sum的shape是 [32,1],counts的shape是[32,27]
+    # 可以简单理解c=a+b+c，c对a/b/c求导都是1，我们唯一要做的是需要生成一个[32,27]全部为1的tensor
+    dcounts += dcounts_sum * torch.ones_like(c["counts"])
+    # counts = norm_logits.exp()
+    dnorm_logits = dcounts * c["counts"]
+    # norm_logits = logits - logit_maxes
+    # 注意，这里必须用clone，不然会被后面的计算影响
+    dlogits = dnorm_logits.clone()
+    # print(f'logits:{c['logits'].shape},logit_maxes:{c['logit_maxes'].shape}')
+    dlogit_maxes = -dnorm_logits.sum(1, keepdim=True)
+    # logit_maxes = logits.max(1, keepdim=True).values
+    dlogits += dlogit_maxes * F.one_hot(c["logits"].max(1).indices, num_classes=c["logits"].shape[1])
+    # print(f'logits:{c['logits'].shape},h:{c['h'].shape},W2:{c['W2'].shape},b2:{c['b2'].shape}')
+    # logits = h @ W2 + b2，这里需要手写一遍加深记忆
+    dh = dlogits @ c["W2"].T
+    dW2 = c["h"].T @ dlogits
+    db2 = dlogits.sum(0)
+    # h = torch.tanh(hpreact)
+    dhpreact = dh * (1 - c['h'] ** 2)
+    # hpreact = bngain * bnraw + bnbias
+    # print(
+    #    f'hpreact:{c['hpreact'].shape},bngain:{c['bngain'].shape},bnraw:{c['bnraw'].shape},bnbias:{c['bnbias'].shape}')
+    dbngain = (dhpreact * c["bnraw"]).sum(0, keepdim=True)
+    dbnraw = dhpreact * c["bngain"]
+    dbnbias = dhpreact.sum(0, keepdim=True)
+    # bnraw = bndiff * bnvar_inv
+    # print(f'bnraw:{c['bnraw'].shape},bndiff:{c['bndiff'].shape},bnvar_inv:{c['bnvar_inv'].shape}')
+    dbndiff = dbnraw * c["bnvar_inv"]
+    dbnvar_inv = (dbnraw * c["bndiff"]).sum(0, keepdim=True)
+    # bnvar_inv = (bnvar + BN_EPS) ** -0.5
+    dbnvar = dbnvar_inv * (-0.5 * (c["bnvar"] + BN_EPS) ** -1.5)
+    # bnvar = bndiff2.sum(0, keepdim=True) / (n - 1)  # unbiased sample variance
+    # print(f'bnvar:{c["bnvar"].shape},bndiff2:{c["bndiff2"].shape}')
+    dbndiff2 = dbnvar * torch.ones_like(c["bndiff2"]) / (c["n"] - 1)
+    # bndiff2 = bndiff ** 2
+    dbndiff += dbndiff2 * (2 * c["bndiff"])
+    # bndiff = hprebn - bnmeani
+    dhprebn = dbndiff.clone()
+    # print(f'bnmeani:{c["bnmeani"].shape}')
+    dbnmeani = -dbndiff.sum(0, keepdim=True)
+    # bnmeani = hprebn.mean(0, keepdim=True)
+    dhprebn += dbnmeani * torch.ones_like(c["hprebn"]) / c["hprebn"].shape[0]
+    # hprebn = embcat @ W1 + b1
+    dembcat = dhprebn @ c["W1"].T
+    dW1 = c["embcat"].T @ dhprebn
+    # print(f'hprebn:{c["hprebn"].shape},b1:{c["b1"].shape}')
+    db1 = dhprebn.sum(0, keepdim=False)
+    # embcat = emb.view(emb.shape[0], -1)
+    # print(f'emb:{c["emb"].shape},C:{c["C"].shape}')
+    demb = dembcat.view(c["emb"].shape[0], c["emb"].shape[1], -1)
 
-    dh = ...
-    dW2 = ...
-    db2 = ...
-    dhpreact = ...
-    dbngain = ...
-    dbnraw = ...
-    dbnbias = ...
-    dbndiff = ...
-    dbnvar_inv = ...
-    dbnvar = ...
-    dbndiff2 = ...
-    dbndiff = ...
-    dhprebn = ...
-    dbnmeani = ...
-    dhprebn = ...
-    dembcat = ...
-    dW1 = ...
-    db1 = ...
-    demb = ...
-
+    # emb = C[Xb]
     dC = torch.zeros_like(c["C"])
-    # TODO：embedding 是查表操作；把重复字符位置的梯度累加回 C。
+    # embedding 是查表操作；把重复字符位置的梯度累加回 C。
     # 提示：遍历 Xb 的 batch 维和 block_size 维，累加 demb[k, j]。
-    ...
+    batch = c["Xb"].shape[0]
+    block_size = c["Xb"].shape[1]
+    for i in range(batch):
+        for j in range(block_size):
+            dC[c["Xb"][i, j]] += demb[i, j]
 
     manual = {
         "logprobs": dlogprobs, "probs": dprobs,
@@ -230,10 +270,13 @@ def exercise_manual_backward(c):
 
 def exercise_cross_entropy_backward(logits, targets):
     """Exercise 2：返回 mean cross entropy 对 logits 的梯度，shape 与 logits 相同。"""
+    # 这个推导很难
+    # print(f'targets.shape:{targets.shape}')
     n = targets.shape[0]
     dlogits = F.softmax(logits, dim=1)
-    # TODO：对每行正确类别减去 1，再除以 batch 大小。
-    ...
+    # 对每行正确类别减去 1，再除以 batch 大小。
+    dlogits[range(n), targets] -= 1
+    dlogits *= 1.0 / n
     return dlogits
 
 
@@ -248,9 +291,11 @@ def exercise_batchnorm_backward(dout, x, gamma, eps=BN_EPS):
     var = x.var(0, keepdim=True, unbiased=True)
     var_inv = (var + eps) ** -0.5
     xhat = (x - mean) * var_inv
-    # TODO：将逐步求导结果化简成对输入的一条表达式。
+    # 将逐步求导结果化简成对输入的一条表达式。
+    # TODO: 这个公式太难理解了
     # 课程推导对应：gamma * var_inv / n * (...)
-    dx = ...
+    dx = gamma * var_inv / n * (
+                n * dout- dout.sum(0) - n / (n - 1) * xhat * (dout * xhat).sum(0))
     return dx
 
 
@@ -312,14 +357,17 @@ def train_manual(Xtr, Ytr, params, steps=MAX_STEPS, batch_size=32, seed=SEED, ve
             db1 = dhprebn.sum(0)
             demb = dembcat.view(emb.shape)
             dC = torch.zeros_like(C)
-            # TODO：将 embedding 梯度累加回 C（重复索引必须累加）。
-            ...
+            # 将 embedding 梯度累加回 C（重复索引必须累加）。
+            block_size = Xb.shape[1]
+            for i in range(n):
+                for j in range(block_size):
+                    dC[Xb[i, j]] += demb[i, j]
 
             grads = [dC, dW1, db1, dW2, db2, dbngain, dbnbias]
             lr = 0.1 if i < steps // 2 else 0.01
-            # TODO：按梯度下降更新每个参数，注意当前处于 no_grad 环境。
-            ...
-
+            # 按梯度下降更新每个参数，注意当前处于 no_grad 环境。
+            for param, grad in zip(params, grads):
+                param -= lr * grad
             if verbose and i % 10000 == 0:
                 print(f"{i:7d}/{steps:7d}: {loss.item():.4f}")
             lossi.append(loss.log10().item())
@@ -348,8 +396,8 @@ def main():
     print(f"数据集：train={len(Xtr)}, dev={len(Xdev)}, test={len(Xte)}, vocab={len(stoi)}")
 
     # 小批次梯度核对（补全 Exercise 1 后取消注释）
-    # demo = make_gradient_demo(Xtr, Ytr, vocab_size=len(stoi))
-    # exercise_manual_backward(demo)
+    demo = make_gradient_demo(Xtr, Ytr, vocab_size=len(stoi))
+    exercise_manual_backward(demo)
 
     # 两个简化公式与 autograd 的核对
     logits = torch.randn(8, len(stoi), requires_grad=True)
