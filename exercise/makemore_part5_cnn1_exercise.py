@@ -60,8 +60,8 @@ class BatchNorm1d(nn.Module):
                 dim = 0
             elif x.ndim == 3:
                 dim = (0, 1)
-            mean = x.mean(dim, keepdim=True)
-            var = x.var(dim, keepdim=True)
+            mean = x.mean(dim)
+            var = x.var(dim)
             # raise NotImplementedError("2：按通道计算均值和方差")
             with torch.no_grad():
                 self.running_mean.lerp_(mean, 0.1)
@@ -76,9 +76,12 @@ def build_model(vocab_size):
     layers = [nn.Embedding(vocab_size, N_EMBD)]
     # 3：添加三组 FlattenConsecutive → Linear → BatchNorm1d → Tanh。
     # 这里bias是false是以为我们有batchNorm帮我们做平移的操作，
-    for i in range(3):
-        layers.append(
-            [FlattenConsecutive(2), nn.Linear(N_EMBD * 2, N_HIDDEN, bias=False), BatchNorm1d(N_HIDDEN), nn.Tanh()])
+    layers.extend(
+        [FlattenConsecutive(2), nn.Linear(N_EMBD * 2, N_HIDDEN, bias=False), BatchNorm1d(N_HIDDEN), nn.Tanh()])
+    layers.extend([FlattenConsecutive(2), nn.Linear(N_HIDDEN * 2, N_HIDDEN, bias=False), BatchNorm1d(N_HIDDEN),
+                   nn.Tanh()])
+    layers.extend([FlattenConsecutive(2), nn.Linear(N_HIDDEN * 2, N_HIDDEN, bias=False), BatchNorm1d(N_HIDDEN),
+                   nn.Tanh()])
 
     # 时间位置数依次为 8 → 4 → 2 → 1，每组输出 N_HIDDEN 个通道。
     # 计算各 Linear 的输入宽度，并关闭 bias（BN 已有 beta）。
@@ -150,9 +153,16 @@ def sample(model, itos):
     name = []
     while True:
         logits = model(torch.tensor([context]))
-        # TODO 4：把 logits 转成概率并抽取一个字符索引 ix（Python 整数）。
+        # 4：把 logits 转成概率并抽取一个字符索引 ix（Python 整数）。
+        probs = F.softmax(logits, dim=1)
+        ix = torch.multinomial(probs, num_samples=1, replacement=True).item()
+        context = context[1:]
+        context.append(ix)
+        if ix == 0:
+            break
+        name.append(itos[ix])
         # 遇到结束符返回名字，否则追加字符并将上下文窗口向前移动一格。
-        raise NotImplementedError("TODO 4：根据模型分布生成名字")
+    return ''.join(name)
 
 
 @torch.no_grad()
